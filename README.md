@@ -4,7 +4,7 @@
   </a>
   <h1 align="center">Litecoin Node</h1>
   <p align="center">
-    Run a Litecoin node on your umbrelOS personal server. An official app by Umbrel. Powered by Litecoin Core.
+    Run a Litecoin node on your umbrelOS personal server. Powered by Litecoin Core.
     <br />
     <a href="https://umbrel.com"><strong>umbrel.com »</strong></a>
     <br />

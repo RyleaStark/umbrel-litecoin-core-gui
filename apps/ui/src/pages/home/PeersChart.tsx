@@ -8,7 +8,6 @@ import {usePeerCount} from '@/hooks/usePeers'
 const chartConfig = {
 	clearnet: {label: 'Clearnet', color: 'hsl(216 55% 55%)'},
 	tor: {label: 'Tor', color: 'hsl(216 52% 38%)'},
-	i2p: {label: 'I2P', color: 'hsl(216 45% 24%)'},
 } satisfies ChartConfig
 
 // Active slice when hovering over the chart
@@ -38,9 +37,8 @@ export default function PeersChart() {
 
 	// create buckets for each network
 	const torTotal = data?.byNetwork['onion']?.total ?? 0
-	const i2pTotal = data?.byNetwork['i2p']?.total ?? 0
 	const clearnetTotal = Object.entries(data?.byNetwork ?? {}).reduce(
-		(acc, [key, bucket]) => (key === 'onion' || key === 'i2p' ? acc : acc + bucket?.total),
+		(acc, [key, bucket]) => (key === 'onion' ? acc : acc + bucket?.total),
 		0,
 	)
 
@@ -49,7 +47,6 @@ export default function PeersChart() {
 	const chartData = [
 		{network: 'clearnet', total: clearnetTotal, color: chartConfig.clearnet.color},
 		{network: 'tor', total: torTotal, color: chartConfig.tor.color},
-		{network: 'i2p', total: i2pTotal, color: chartConfig.i2p.color},
 	]
 
 	// If total peers are 0 we show a placeholder slice so the donut chart shows up.

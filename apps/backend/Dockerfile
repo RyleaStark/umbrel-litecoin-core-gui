@@ -3,13 +3,13 @@
 # so the daemon can advance even when the third-party container image lags.
 FROM debian:bookworm-slim AS litecoind
 ARG TARGETARCH
-ARG LITECOIN_VERSION=0.21.5.6
+ARG LITECOIN_VERSION=0.21.5.8
 RUN apt-get update \
  && apt-get install --no-install-recommends --yes ca-certificates curl \
  && rm -rf /var/lib/apt/lists/* \
  && case "$TARGETARCH" in \
-      amd64) archive="litecoin-${LITECOIN_VERSION}-x86_64-linux-gnu.tar.gz"; expected_sha256="3c0a217651a431ef446641669a0b74ce7dbcd9b9ed1a118fc830b8f6779ee83f" ;; \
-      arm64) archive="litecoin-${LITECOIN_VERSION}-aarch64-linux-gnu.tar.gz"; expected_sha256="81c3ca2a7fcbccaabaf0a0ea2022f1990787f0cc1937aaad4dcc61d2856799a8" ;; \
+      amd64) archive="litecoin-${LITECOIN_VERSION}-x86_64-linux-gnu.tar.gz"; expected_sha256="43200c9f9d65ebc126ea5833ca9429e144c4b3273da6bb9f4e89fd7450ab1be9" ;; \
+      arm64) archive="litecoin-${LITECOIN_VERSION}-aarch64-linux-gnu.tar.gz"; expected_sha256="129f55defb9045d5635566382c7b9f6fd227d4106a6fc07847a38b25ff9b29a1" ;; \
       *) echo "Unsupported target architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac \
  && curl --fail --location --retry 3 --output "/tmp/$archive" "https://github.com/litecoin-project/litecoin/releases/download/v${LITECOIN_VERSION}/$archive" \
@@ -43,10 +43,10 @@ COPY --from=app-builder /repo/libs/settings/dist ./libs/settings/dist
 COPY --from=app-builder /repo/libs/shared-types/dist ./libs/shared-types/dist
 
 # Keep the UI's version-manager contract while using the pinned official Litecoin Core binary.
-RUN mkdir -p /opt/litecoind/v0.21.5.6 /data/litecoin /data/app
-COPY --from=litecoind /opt/litecoin-0.21.5.6/bin/litecoind /opt/litecoind/v0.21.5.6/litecoind
-COPY --from=litecoind /opt/litecoin-0.21.5.6/bin/litecoin-cli /opt/litecoind/v0.21.5.6/litecoin-cli
-RUN ln -sfn /opt/litecoind/v0.21.5.6 /opt/litecoind/current \
+RUN mkdir -p /opt/litecoind/v0.21.5.8 /data/litecoin /data/app
+COPY --from=litecoind /opt/litecoin-0.21.5.8/bin/litecoind /opt/litecoind/v0.21.5.8/litecoind
+COPY --from=litecoind /opt/litecoin-0.21.5.8/bin/litecoin-cli /opt/litecoind/v0.21.5.8/litecoin-cli
+RUN ln -sfn /opt/litecoind/v0.21.5.8 /opt/litecoind/current \
  && ln -sfn /opt/litecoind/current/litecoind /usr/local/bin/litecoind \
  && ln -sfn /opt/litecoind/current/litecoin-cli /usr/local/bin/litecoin-cli \
  && ln -sfn /data/litecoin /root/.litecoin \

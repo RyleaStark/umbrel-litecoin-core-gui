@@ -8,7 +8,6 @@ import type {ExitInfo} from '#types'
 import {AVAILABLE_LITECOIN_CORE_VERSIONS, DEFAULT_LITECOIN_CORE_VERSION} from '#settings'
 
 import {
-	LITECOIN_BIN,
 	LITECOIND_BIN,
 	LITECOIN_DIR,
 	SETTINGS_JSON,
@@ -16,36 +15,19 @@ import {
 	LITECOIN_CORE_CURRENT_SYMLINK,
 } from '../../lib/paths.js'
 
-const IPC_MIN_LITECOIN_CORE_VERSION = 'v30.2' satisfies (typeof AVAILABLE_LITECOIN_CORE_VERSIONS)[number]
-
 // Version helpers
 // TODO: determine whether these would be better as async/await (and therefor entire start() as well)
 function getVersionFromSettings(): string {
 	try {
 		const json = fse.readJsonSync(SETTINGS_JSON)
 		if (typeof json.version === 'string' && json.version.length) {
-			// If the version is 'latest', use the default version which is the latest available version we've packaged
-			return json.version === 'latest' || json.version === 'v0.21.5.5' ? DEFAULT_LITECOIN_CORE_VERSION : json.version
+			// 'latest' and versions no longer in the image resolve to the newest version we've packaged
+			return (AVAILABLE_LITECOIN_CORE_VERSIONS as readonly string[]).includes(json.version)
+				? json.version
+				: DEFAULT_LITECOIN_CORE_VERSION
 		}
 	} catch {}
 	return DEFAULT_LITECOIN_CORE_VERSION
-}
-
-function getIpcFromSettings(): boolean {
-	try {
-		const json = fse.readJsonSync(SETTINGS_JSON)
-		return json.ipc === true
-	} catch {}
-	return false
-}
-
-function supportsIpc(version: string): boolean {
-	const versionIdx = AVAILABLE_LITECOIN_CORE_VERSIONS.indexOf(
-		version as (typeof AVAILABLE_LITECOIN_CORE_VERSIONS)[number],
-	)
-	const minVersionIdx = AVAILABLE_LITECOIN_CORE_VERSIONS.indexOf(IPC_MIN_LITECOIN_CORE_VERSION)
-	// AVAILABLE_LITECOIN_CORE_VERSIONS is newest -> oldest, so lower indexes are newer versions.
-	return versionIdx !== -1 && minVersionIdx !== -1 && versionIdx <= minVersionIdx
 }
 
 function executableExists(path: string): boolean {
@@ -57,12 +39,8 @@ function executableExists(path: string): boolean {
 	}
 }
 
-function isVersionInstalled(version: string, ipcEnabled: boolean): boolean {
-	const versionDir = `${LITECOIN_CORE_VERSIONS_DIR}/${version}`
-	if (!executableExists(`${versionDir}/litecoind`)) return false
-	if (!ipcEnabled) return true
-
-	return executableExists(`${versionDir}/litecoin`) && executableExists(`${versionDir}/litecoin-node`)
+function isVersionInstalled(version: string): boolean {
+	return executableExists(`${LITECOIN_CORE_VERSIONS_DIR}/${version}/litecoind`)
 }
 
 // Stream helper that turns the chunked `Readable` into complete, trimmed lines
@@ -89,7 +67,6 @@ function onLine(src: Readable, callback: (line: string) => void) {
 
 type LitecoindManagerOptions = {
 	binary?: string
-	multiprocessBinary?: string
 	datadir?: string
 	extraArgs?: string[]
 }
@@ -97,7 +74,6 @@ type LitecoindManagerOptions = {
 export class LitecoindManager {
 	private child: ChildProcessWithoutNullStreams | null = null
 	private readonly bin: string
-	private readonly multiprocessBin: string
 	private readonly datadir: string
 	private readonly extraArgs: string[]
 	public versionInfo: {implementation: string; version: string}
@@ -128,12 +104,10 @@ export class LitecoindManager {
 
 	constructor({
 		binary = LITECOIND_BIN,
-		multiprocessBinary = LITECOIN_BIN,
 		datadir = LITECOIN_DIR,
 		extraArgs = [],
 	}: LitecoindManagerOptions = {}) {
 		this.bin = binary
-		this.multiprocessBin = multiprocessBinary
 		this.datadir = datadir
 
 		// Grab extra flags from env, if present
@@ -163,27 +137,10 @@ export class LitecoindManager {
 		try {
 			const firstLine = execFileSync(binary, ['--version']).toString().split('\n')[0]
 			const implementation = firstLine.replace(/(?:daemon|RPC client)?\s*version.*$/i, '').trim()
-			const version = (firstLine.match(/v\d+\.\d+\.\d+/) ?? ['unknown'])[0]
+			const version = (firstLine.match(/v\d+(?:\.\d+)+/) ?? ['unknown'])[0]
 			return {implementation, version}
 		} catch {
 			return {implementation: 'unknown', version: 'unknown'}
-		}
-	}
-
-	private startCommand(ipcEnabled: boolean): {binary: string; args: string[]; mode: string} {
-		if (!ipcEnabled) {
-			return {
-				binary: this.bin,
-				args: [`-datadir=${this.datadir}`, ...this.extraArgs],
-				mode: 'monolithic',
-			}
-		}
-
-		const hasIpcBind = this.extraArgs.some((arg) => arg === '-ipcbind' || arg.startsWith('-ipcbind='))
-		return {
-			binary: this.multiprocessBin,
-			args: ['-m', 'node', `-datadir=${this.datadir}`, ...(hasIpcBind ? [] : ['-ipcbind=unix']), ...this.extraArgs],
-			mode: 'multiprocess-ipc',
 		}
 	}
 
@@ -194,14 +151,12 @@ export class LitecoindManager {
 		if (this.child) return
 
 		const version = getVersionFromSettings()
-		const ipcEnabled = getIpcFromSettings() && supportsIpc(version)
 
 		// We ensure the requested version exists before touching the symlink
-		if (!isVersionInstalled(version, ipcEnabled)) {
+		if (!isVersionInstalled(version)) {
 			// Reflect the desired version in versionInfo so the UI shows intent, not the current symlink
 			this.versionInfo = {...this.versionInfo, version}
-			const requiredBinaries = ipcEnabled ? 'litecoind, litecoin, litecoin-node' : 'litecoind'
-			const msg = `Litecoin Core version "${version}" is not installed (missing required executable(s): ${requiredBinaries} in ${LITECOIN_CORE_VERSIONS_DIR}/${version}).`
+			const msg = `Litecoin Core version "${version}" is not installed (missing litecoind in ${LITECOIN_CORE_VERSIONS_DIR}/${version}).`
 			this.lastError = new Error(msg)
 			this.exitInfo = {
 				code: null,
@@ -218,22 +173,22 @@ export class LitecoindManager {
 		// flip the single pointer used by both daemon and CLI
 		execFileSync('ln', ['-sfn', `${LITECOIN_CORE_VERSIONS_DIR}/${version}`, LITECOIN_CORE_CURRENT_SYMLINK])
 
-		const command = this.startCommand(ipcEnabled)
+		const args = [`-datadir=${this.datadir}`, ...this.extraArgs]
 
 		// Refresh binary version info (the PATH now resolves to the target Litecoin Core binary)
-		this.versionInfo = this.getBinaryVersionInfo(command.binary)
+		this.versionInfo = this.getBinaryVersionInfo()
 
 		// Clear any previous log tail
 		this.logRing.length = 0
 
 		this.startedAt = Date.now()
 
-		this.child = spawn(command.binary, command.args, {
+		this.child = spawn(this.bin, args, {
 			stdio: ['pipe', 'pipe', 'pipe'],
 		}) as ChildProcessWithoutNullStreams
 
 		this.lastError = null
-		console.log('[litecoind-manager] spawned PID', this.child.pid, `(${command.mode})`)
+		console.log('[litecoind-manager] spawned PID', this.child.pid)
 
 		// Emit start event for zmq hashtx subscriber
 		this.events.emit('start')

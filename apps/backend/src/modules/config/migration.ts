@@ -115,10 +115,9 @@ export async function migrateLegacyConfig(): Promise<SettingsSchema | undefined>
 		onlynet: [
 			...(toBool(legacyConfig.clearnet) ? ['clearnet'] : []),
 			...(toBool(legacyConfig.tor) ? ['tor'] : []),
-			...(toBool(legacyConfig.i2p) ? ['i2p'] : []),
 		],
 		// the legacy config had a single incomingConnections key that was a boolean for whether to allow incoming connections on ALL networks
-		listen: toBool(legacyConfig.incomingConnections) ? ['clearnet', 'tor', 'i2p'] : [],
+		listen: toBool(legacyConfig.incomingConnections) ? ['clearnet', 'tor'] : [],
 		// only use the pruneSizeGB value if prune is enabled because pruning could be disabled in the old app even with a pruneSizeGB value set
 		prune: toBool(legacyConfig.prune?.enabled) ? Number(legacyConfig.prune.pruneSizeGB) : 0,
 	}

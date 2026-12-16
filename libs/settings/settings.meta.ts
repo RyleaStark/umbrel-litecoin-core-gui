@@ -8,17 +8,15 @@
 // IMPORTANT:
 // - Any version added here needs to be added in the Dockerfile
 // - The array of versions must be newest → oldest. We do a simple index comparison to compare versions, so lower index = newer.
-export const AVAILABLE_LITECOIN_CORE_VERSIONS = ['v0.21.5.6', 'v0.21.5.5', 'v31.0', 'v30.2', 'v30.0', 'v29.2'] as const
+export const AVAILABLE_LITECOIN_CORE_VERSIONS = ['v0.21.5.8'] as const
 
 // Default Litecoin Core version used by litecoind manager (always the newest version in the array)
 export const DEFAULT_LITECOIN_CORE_VERSION = AVAILABLE_LITECOIN_CORE_VERSIONS[0]
 export type LitecoinCoreVersion = (typeof AVAILABLE_LITECOIN_CORE_VERSIONS)[number]
 
 export const LATEST = 'latest' as const
-export const VERSION_CHOICES = [LATEST, 'v0.21.5.6'] as const
-// v0.21.5.5 remains accepted only to migrate existing persisted settings to
-// the security release below; it is not selectable or shipped in this image.
-export type SelectedVersion = (typeof VERSION_CHOICES)[number] | 'v0.21.5.5'
+export const VERSION_CHOICES = [LATEST, ...AVAILABLE_LITECOIN_CORE_VERSIONS] as const
+export type SelectedVersion = (typeof VERSION_CHOICES)[number]
 
 // Tabs for organization (used in the UI to group settings)
 export type Tab = 'peers' | 'optimization' | 'rpc-rest' | 'network' | 'version' | 'advanced'
@@ -127,7 +125,7 @@ export const settingsMetadata = {
 		tab: 'peers',
 		kind: 'multi',
 		label: 'Incoming Peer Connections',
-		litecoinLabel: 'listen, listenonion, i2pacceptincoming',
+		litecoinLabel: 'listen, listenonion',
 		// description:
 		// 	'Allow other nodes to connect to your node. If you disable this, your node will only connect to other nodes on the network.',
 		description:
@@ -135,7 +133,6 @@ export const settingsMetadata = {
 		options: [
 			{value: 'clearnet', label: 'Clearnet'},
 			{value: 'tor', label: 'Tor'},
-			{value: 'i2p', label: 'I2P'},
 		],
 		// By default we do not listen for incoming connections
 		default: [],
@@ -362,16 +359,11 @@ export const settingsMetadata = {
 		litecoinLabel: 'datacarriersize',
 		description: 'Set the maximum size of the data in OP_RETURN outputs (in bytes) that your node will relay.',
 		subDescription: 'Note: datacarrier must be enabled for this setting to take effect.',
-		// Litecoin Core v30 default changed from 83 to 100_000.
-		// We never overwrite a users saved value, so only fresh installs will get initially set to the new default.
-		default: 100_000,
+		// Litecoin Core default
+		default: 83,
 		min: 0,
 		max: 100_000,
 		unit: 'bytes',
-		versionOverrides: {
-			// v30.0 changed the default and max so we declare a tiny diff for v29.2
-			'v29.2': {default: 83, max: 83},
-		},
 	},
 
 	permitbaremultisig: {
@@ -402,9 +394,8 @@ export const settingsMetadata = {
 		litecoinLabel: 'blockmintxfee',
 		description:
 			'Set the lowest fee rate for transactions to be included in block creation. Transactions below this threshold will not be considered when your node is constructing a block template (e.g., used by miners to filter transactions by fee rate).',
-		// Default based on Litecoin Core v30 help: ~0.001 sat/vB
-		// backported to v29.x so packaged v29.2 has these same defaults (https://github.com/litecoin/litecoin/pull/33226)
-		default: 0.001,
+		// Litecoin Core default: 0.00001 LTC/kvB = 1 sat/vB
+		default: 1,
 		min: 0,
 		// Max derived from Core MoneyRange(MAX_MONEY): 21,000,000 LTC/kvB → 2_100_000_000_000 sat/vB
 		// Core rejects out-of-range values (errors on startup) and does not clamp.
@@ -421,9 +412,8 @@ export const settingsMetadata = {
 		description:
 			'Sets the minimum fee rate your node will accept for relaying, mining, transaction creation, and mempool admission. Transactions below this threshold will be neither relayed nor accepted into your mempool.',
 		subDescription: '⚠ It is recommended to also change incrementalrelayfee when changing this setting.',
-		// Default based on Litecoin Core v30 help: ~0.1 sat/vB
-		// backported to v29.x so packaged v29.2 has these same defaults (https://github.com/litecoin/litecoin/pull/33226)
-		default: 0.1,
+		// Litecoin Core default: 0.00001 LTC/kvB = 1 sat/vB
+		default: 1,
 		min: 0,
 		// Max derived from Core MoneyRange(MAX_MONEY): 21,000,000 LTC/kvB → 2_100_000_000_000 sat/vB
 		// Core rejects out-of-range values (errors on startup) and does not clamp.
@@ -439,7 +429,8 @@ export const settingsMetadata = {
 		litecoinLabel: 'incrementalrelayfee',
 		description: 'Set the minimum fee rate increase necessary to replace an existing transaction in the mempool.',
 		subDescription: '⚠ It is recommended to also change minrelaytxfee when changing this setting.',
-		default: 0.1,
+		// Litecoin Core default: 0.00001 LTC/kvB = 1 sat/vB
+		default: 1,
 		min: 0,
 		// Max derived from Core MoneyRange(MAX_MONEY): 21,000,000 LTC/kvB → 2_100_000_000_000 sat/vB
 		// Core rejects out-of-range values (errors on startup) and does not clamp.
@@ -480,8 +471,6 @@ export const settingsMetadata = {
 		step: 1,
 		default: 100,
 		unit: 'txs',
-		// This setting was removed in Core v30.0, so we exclude it from that version onward
-		removedIn: 'v30.0',
 	},
 
 	/* ===== Interfaces tab ===== */
@@ -508,21 +497,6 @@ export const settingsMetadata = {
 		min: 1,
 		default: 128,
 		unit: 'requests',
-	},
-
-	ipc: {
-		tab: 'rpc-rest',
-		kind: 'toggle',
-		label: 'IPC Mining Interface',
-		litecoinLabel: 'ipcbind',
-		description:
-			'Allow apps on your Umbrel to connect to Litecoin Core over its IPC mining interface. This is required for Stratum V2 apps to request block templates and submit mined blocks from your node.',
-		subDescription:
-			'Requires Litecoin Core v30.2 or newer. This uses Litecoin Core multiprocess mode and its experimental IPC interface. Leave this disabled unless an app you use requires it.',
-		default: false,
-		// Litecoin Core v30.0 was removed from the standard upstream download path after the wallet migration bug.
-		// We intentionally avoid a special-case rebuild of that withdrawn release, so IPC support starts at v30.2.
-		introducedIn: 'v30.2',
 	},
 
 	/* ===== Version tab ===== */
@@ -553,9 +527,7 @@ export const settingsMetadata = {
 			'Choose which blockchain your node will connect to. If you change the chain, you may need to restart any connected apps to ensure they work correctly.',
 		options: [
 			{value: 'main', label: 'Mainnet'},
-			{value: 'test', label: 'Testnet3'},
-			{value: 'testnet4', label: 'Testnet4'},
-			{value: 'signet', label: 'Signet'},
+			{value: 'test', label: 'Testnet'},
 			{value: 'regtest', label: 'Regtest'},
 		],
 		default: 'main',
@@ -564,9 +536,8 @@ export const settingsMetadata = {
 
 // Gets the concrete Litecoin Core version for a given selected version
 export function resolveVersion(desired: SelectedVersion): LitecoinCoreVersion {
-	// The image contains 0.21.5.6 only. Transparently move persisted 0.21.5.5
-	// pins to the urgent security release rather than leaving the node unable to start.
-	return desired === LATEST || desired === 'v0.21.5.5' ? DEFAULT_LITECOIN_CORE_VERSION : desired
+	// We always resolve 'latest' to the default version
+	return desired === LATEST ? DEFAULT_LITECOIN_CORE_VERSION : desired
 }
 
 // Creates the version‑specific metadata for a given Litecoin Core version:
