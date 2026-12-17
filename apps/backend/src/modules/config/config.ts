@@ -10,6 +10,7 @@ import {restart} from '../litecoind/litecoind.js'
 import {
 	DefaultValuesForVersion,
 	LATEST,
+	VERSION_CHOICES,
 	resolveVersion,
 	schemaForVersion,
 	settingsMetadataForVersion,
@@ -26,7 +27,7 @@ const LITECOIN_CONF_BANNER = [
 ].join('\n')
 
 // Keys that should NOT be written to litecoin.conf
-const NON_LITECOIN_CONF_KEYS = new Set<keyof SettingsSchema>(['version', 'ipc'])
+const NON_LITECOIN_CONF_KEYS = new Set<keyof SettingsSchema>(['version'])
 
 // In-memory cache of the current settings
 // We update this cache with the latest settings every time we update the settings.json file
@@ -87,6 +88,13 @@ async function loadAndValidateSettings(): Promise<SettingsSchema> {
 		;(partial as Record<string, unknown>)['chain'] = process.env['DEFAULT_CHAIN']
 	}
 
+	// Settings saved by an earlier release can hold choices this release no longer offers.
+	// Move them to a supported value so the node still starts.
+	const saved = partial as Record<string, unknown>
+	if (!(VERSION_CHOICES as readonly unknown[]).includes(saved['version'])) saved['version'] = LATEST
+	if (saved['chain'] === 'testnet4' || saved['chain'] === 'signet') saved['chain'] = 'main'
+	if (Array.isArray(saved['listen'])) saved['listen'] = saved['listen'].filter((net) => net !== 'i2p')
+
 	const selectedVersion = (partial?.version as SelectedVersion) ?? LATEST
 	const merged = mergeWithDefaults(partial)
 	const filtered = filterSettingsForVersion(merged as Record<string, unknown>, selectedVersion)
@@ -111,7 +119,6 @@ function generateBaseConfLines(settings: SettingsSchema): string[] {
 				const map: Record<string, string[]> = {
 					clearnet: ['onlynet=ipv4', 'onlynet=ipv6'],
 					tor: ['onlynet=onion'],
-					i2p: ['onlynet=i2p'],
 				}
 				for (const n of nets) {
 					if (map[n]) {
@@ -121,7 +128,7 @@ function generateBaseConfLines(settings: SettingsSchema): string[] {
 				break
 			}
 
-			// "listen": turn on clearnet, tor, and i2p listeners
+			// "listen": turn on clearnet and tor listeners
 			case 'listen': {
 				const nets = value as string[]
 				const flag = (enabled: boolean) => (enabled ? 1 : 0)
@@ -129,7 +136,6 @@ function generateBaseConfLines(settings: SettingsSchema): string[] {
 				// A user would not accept incoming clearnet connections unless they explicitely port forward from their router
 				lines.push('listen=1')
 				lines.push(`listenonion=${flag(nets.includes('tor'))}`)
-				lines.push(`i2pacceptincoming=${flag(nets.includes('i2p'))}`)
 				break
 			}
 
@@ -174,17 +180,6 @@ function handleTor(lines: string[], settings: SettingsSchema): string[] {
 			`torcontrol=${process.env['TOR_HOST']}:${process.env['TOR_CONTROL_PORT']}`,
 			`torpassword=${process.env['TOR_CONTROL_PASSWORD']}`,
 		)
-	}
-	return lines
-}
-
-function handleI2P(lines: string[], settings: SettingsSchema): string[] {
-	const i2pOut = settings['onlynet'].includes('i2p')
-	const i2pIn = settings['listen'].includes('i2p')
-
-	if (i2pOut || i2pIn) {
-		lines = lines.filter((l) => !l.startsWith('i2psam='))
-		lines.push(`i2psam=${process.env['I2P_HOST']}:${process.env['I2P_SAM_PORT']}`)
 	}
 	return lines
 }
@@ -292,7 +287,6 @@ function generateConfLines(settings: SettingsSchema): string[] {
 	// apply specific rules for certain settings that depend on other settings
 	lines = handleTorProxy(lines, settings)
 	lines = handleTor(lines, settings)
-	lines = handleI2P(lines, settings)
 
 	// apply unit conversions (we use different units in the UI and settings.json than what litecoin.conf expects for certain settings)
 	lines = handlePruneConversion(lines, settings)

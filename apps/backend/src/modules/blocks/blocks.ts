@@ -41,7 +41,7 @@ const rpcQueue = new PQueue({concurrency: 10})
 // --- Pure helpers ---
 
 function computeSubsidy(height: number): number {
-	const halvings = Math.floor(height / 210_000)
+	const halvings = Math.floor(height / 840_000) // Litecoin halves every 840,000 blocks
 	if (halvings >= 64) return 0
 	return Math.floor(50e8 / 2 ** halvings)
 }

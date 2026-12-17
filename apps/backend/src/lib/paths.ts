@@ -5,9 +5,6 @@ import fse from 'fs-extra'
 // litecoind binary
 export const LITECOIND_BIN = process.env['LITECOIND_BIN'] || 'litecoind'
 
-// litecoin wrapper binary used for multiprocess mode
-export const LITECOIN_BIN = process.env['LITECOIN_BIN'] || 'litecoin'
-
 // Absolute path to the monorepo root
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../')
 
